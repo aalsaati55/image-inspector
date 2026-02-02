@@ -1,6 +1,11 @@
 #!/usr/bin/env python3
+# -*- coding: utf-8 -*-
 import argparse
 import sys
+import io
+
+# Set UTF-8 encoding for stdout to handle special characters
+sys.stdout = io.TextIOWrapper(sys.stdout.buffer, encoding='utf-8', errors='replace')
 
 from metadata.exif_reader import ExifReader
 from steganography.lsb_extractor import LSBExtractor

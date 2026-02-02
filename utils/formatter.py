@@ -23,7 +23,10 @@ def format_steganography_output(result):
         return result['error']
     
     if 'pgp_key' in result:
-        return result['pgp_key']
+        output = "PGP Key Block Detected!\n"
+        output += "="*60 + "\n"
+        output += result['pgp_key']
+        return output
     
     if 'hidden_data' in result:
         return f"Hidden data found:\n{result['hidden_data']}"

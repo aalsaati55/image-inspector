@@ -1,4 +1,5 @@
 from PIL import Image
+import re
 
 
 class LSBExtractor:
@@ -54,8 +55,43 @@ class LSBExtractor:
             print(f"Error extracting LSB data: {e}")
             return None
     
+    def check_raw_file_data(self):
+        """Check for hidden data in raw file bytes (JPEG comments, metadata)."""
+        try:
+            with open(self.image_path, 'rb') as f:
+                raw_data = f.read()
+            
+            # Search for PGP markers in raw bytes
+            pgp_markers = [
+                (b'-----BEGIN PGP PUBLIC KEY BLOCK-----', b'-----END PGP PUBLIC KEY BLOCK-----'),
+                (b'-----BEGIN PGP PRIVATE KEY BLOCK-----', b'-----END PGP PRIVATE KEY BLOCK-----'),
+                (b'-----BEGIN PGP MESSAGE-----', b'-----END PGP MESSAGE-----')
+            ]
+            
+            for start_marker, end_marker in pgp_markers:
+                if start_marker in raw_data:
+                    start_idx = raw_data.find(start_marker)
+                    end_idx = raw_data.find(end_marker, start_idx)
+                    if end_idx != -1:
+                        pgp_block = raw_data[start_idx:end_idx + len(end_marker)]
+                        try:
+                            pgp_text = pgp_block.decode('utf-8', errors='ignore')
+                            return {'pgp_key': pgp_text, 'type': 'PGP Key Block', 'method': 'File Metadata'}
+                        except:
+                            pass
+            
+            return None
+        except Exception as e:
+            return None
+    
     def detect_hidden_data(self):
         """Detect hidden data in the image."""
+        # First, check raw file data (JPEG comments, metadata)
+        raw_result = self.check_raw_file_data()
+        if raw_result and 'pgp_key' in raw_result:
+            return raw_result
+        
+        # Then check LSB extraction
         extracted = self.extract_lsb()
         
         if not extracted:
@@ -64,28 +100,29 @@ class LSBExtractor:
         if isinstance(extracted, bytes):
             extracted = extracted.decode('utf-8', errors='ignore')
         
-        if '-----BEGIN PGP' in extracted or '-----END PGP' in extracted:
-            start_marker = '-----BEGIN PGP'
-            end_marker = '-----END PGP'
-            
-            start_idx = extracted.find(start_marker)
-            if start_idx != -1:
-                end_idx = extracted.find(end_marker, start_idx)
-                if end_idx != -1:
-                    end_line_end = extracted.find('\n', end_idx)
-                    if end_line_end == -1:
-                        end_line_end = extracted.find('-----', end_idx + len(end_marker))
-                        if end_line_end != -1:
-                            end_line_end += 5
-                        else:
-                            end_line_end = len(extracted)
-                    
-                    pgp_key = extracted[start_idx:end_line_end].strip()
-                    return {'pgp_key': pgp_key}
+        # Search for PGP key blocks in the ENTIRE extracted data (no limit)
+        # Check for both PUBLIC and PRIVATE key markers
+        pgp_markers = [
+            ('-----BEGIN PGP PUBLIC KEY BLOCK-----', '-----END PGP PUBLIC KEY BLOCK-----'),
+            ('-----BEGIN PGP PRIVATE KEY BLOCK-----', '-----END PGP PRIVATE KEY BLOCK-----'),
+            ('-----BEGIN PGP MESSAGE-----', '-----END PGP MESSAGE-----')
+        ]
         
+        for start_marker, end_marker in pgp_markers:
+            if start_marker in extracted:
+                start_idx = extracted.find(start_marker)
+                if start_idx != -1:
+                    end_idx = extracted.find(end_marker, start_idx)
+                    if end_idx != -1:
+                        # Extract the complete PGP block including end marker
+                        pgp_key = extracted[start_idx:end_idx + len(end_marker)]
+                        return {'pgp_key': pgp_key, 'type': 'PGP Key Block', 'method': 'LSB Extraction'}
+        
+        # If no PGP key found, return printable data (show more for analysis)
         printable_data = ''.join(char for char in extracted if char.isprintable())
         
         if len(printable_data) > 20:
-            return {'hidden_data': printable_data[:1000]}
+            # Return first 2000 chars to increase chance of showing embedded keys
+            return {'hidden_data': printable_data[:2000], 'type': 'Hidden Text'}
         
         return {'error': 'No meaningful hidden data detected'}
